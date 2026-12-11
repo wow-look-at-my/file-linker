@@ -24,7 +24,7 @@ SIGHUP reads the config file again and starts a scan. A bad config on SIGHUP is
 logged and the old config stays in use. SIGINT or SIGTERM stops the daemon.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		log, err := newLogger()
+		log, err := newLogger(logFormat, os.Stdout)
 		if err != nil {
 			return err
 		}

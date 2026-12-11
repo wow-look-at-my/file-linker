@@ -3,8 +3,8 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
-	"os"
 
 	"github.com/spf13/cobra"
 )
@@ -32,14 +32,14 @@ func Execute() error {
 	return rootCmd.Execute()
 }
 
-func newLogger() (*slog.Logger, error) {
+func newLogger(format string, w io.Writer) (*slog.Logger, error) {
 	opts := &slog.HandlerOptions{Level: slog.LevelInfo}
-	switch logFormat {
+	switch format {
 	case "text":
-		return slog.New(slog.NewTextHandler(os.Stdout, opts)), nil
+		return slog.New(slog.NewTextHandler(w, opts)), nil
 	case "json":
-		return slog.New(slog.NewJSONHandler(os.Stdout, opts)), nil
+		return slog.New(slog.NewJSONHandler(w, opts)), nil
 	default:
-		return nil, fmt.Errorf("--log-format must be text or json, not %q", logFormat)
+		return nil, fmt.Errorf("--log-format must be text or json, not %q", format)
 	}
 }

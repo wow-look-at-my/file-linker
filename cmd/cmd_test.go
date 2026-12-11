@@ -126,27 +126,20 @@ func TestDaemonBadConfigFails(t *testing.T) {
 	require.ErrorContains(t, err, "at least one group")
 }
 
-func execute(t *testing.T, args ...string) (string, error) {
-	t.Helper()
-	var out bytes.Buffer
-	rootCmd.SetOut(&out)
-	rootCmd.SetErr(io.Discard)
-	rootCmd.SetArgs(args)
-	onceDryRun = false
-	err := rootCmd.Execute()
-	return out.String(), err
-}
-
 func TestCheckPrintsDefaults(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	writeConfig(t, cfgPath, map[string]any{"groups": []any{map[string]any{"paths": []string{"/data"}}}})
 
-	out, err := execute(t, "check", "-c", cfgPath)
-	require.NoError(t, err)
+	var out bytes.Buffer
+	require.NoError(t, check(cfgPath, &out))
 	var got map[string]any
-	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	require.NoError(t, json.Unmarshal(out.Bytes(), &got))
 	assert.Equal(t, "1h0m0s", got["interval"])
 	assert.InDelta(t, 4096, got["min_size"], 0)
+}
+
+func TestCheckBadConfig(t *testing.T) {
+	require.Error(t, check(filepath.Join(t.TempDir(), "none.json"), io.Discard))
 }
 
 func TestOnceLinksAndDryRun(t *testing.T) {
@@ -155,24 +148,37 @@ func TestOnceLinksAndDryRun(t *testing.T) {
 	writeConfig(t, cfgPath, map[string]any{"min_size": 1, "groups": []any{map[string]any{"paths": []string{data}}}})
 	a, b := writePair(t, data, "x", 4)
 
-	_, err := execute(t, "once", "-c", cfgPath, "--dry-run")
-	require.NoError(t, err)
+	require.NoError(t, once(context.Background(), cfgPath, true, quietLog()))
 	assert.False(t, sameFile(t, a, b))
 
-	_, err = execute(t, "once", "-c", cfgPath, "--log-format", "json")
-	require.NoError(t, err)
+	require.NoError(t, once(context.Background(), cfgPath, false, quietLog()))
 	assert.True(t, sameFile(t, a, b))
 }
 
 func TestOnceFailsOnScanErrors(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	writeConfig(t, cfgPath, map[string]any{"groups": []any{map[string]any{"paths": []string{filepath.Join(t.TempDir(), "missing")}}}})
-	_, err := execute(t, "once", "-c", cfgPath)
-	require.ErrorContains(t, err, "1 errors during the scan")
+	require.ErrorContains(t, once(context.Background(), cfgPath, false, quietLog()), "1 errors during the scan")
 }
 
-func TestBadLogFormat(t *testing.T) {
-	_, err := execute(t, "once", "--log-format", "xml")
+func TestOnceInterrupted(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	writeConfig(t, cfgPath, map[string]any{"groups": []any{map[string]any{"paths": []string{t.TempDir()}}}})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.ErrorContains(t, once(ctx, cfgPath, false, quietLog()), "interrupted")
+}
+
+func TestNewLogger(t *testing.T) {
+	var out bytes.Buffer
+	log, err := newLogger("json", &out)
+	require.NoError(t, err)
+	log.Info("hello")
+	assert.Contains(t, out.String(), `"msg":"hello"`)
+
+	_, err = newLogger("text", io.Discard)
+	require.NoError(t, err)
+
+	_, err = newLogger("xml", io.Discard)
 	require.ErrorContains(t, err, "--log-format must be text or json")
-	logFormat = "text"
 }
