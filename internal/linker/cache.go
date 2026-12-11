@@ -119,9 +119,3 @@ func (c *hashCache) finishCycle() error {
 	c.dirty = false
 	return nil
 }
-
-func (c *hashCache) len() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.entries)
-}
