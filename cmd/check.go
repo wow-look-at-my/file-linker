@@ -1,3 +1,5 @@
+// check.go holds check.
+
 package cmd
 
 import (

@@ -1,3 +1,5 @@
+// once.go holds once.
+
 package cmd
 
 import (
