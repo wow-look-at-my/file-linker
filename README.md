@@ -26,7 +26,7 @@ pm2 start ecosystem.config.js
 
 - `check` checks the config and prints it with the defaults applied.
 - `once` scans one time and exits 1 when any file had an error.
-- `run` is the daemon. It scans every `interval`. `SIGHUP` (`pm2 reload` sends `SIGINT`, so use `pm2 sendSignal SIGHUP file-linker`) reads the config again and starts a scan. `SIGINT` and `SIGTERM` stop it.
+- `run` is the daemon. It scans every `interval`. `SIGHUP` (`pm2 sendSignal SIGHUP file-linker`) reads the config again and starts a scan. `SIGINT` and `SIGTERM` stop it.
 
 ## Config
 
