@@ -1,3 +1,5 @@
+// run.go holds cycleResult.
+
 package cmd
 
 import (
