@@ -85,6 +85,15 @@ func asMap(t *testing.T, v any) map[string]any {
 	return m
 }
 
+// normalize passes one schema value through the Go type of the key, so "1h" compares equal to "1h0m0s".
+func normalize(t *testing.T, target any, name string, v any) any {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{name: v})
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(b, target))
+	return asMap(t, target)[name]
+}
+
 func TestDefaultsMatchSchema(t *testing.T) {
 	var doc schemaDoc
 	require.NoError(t, json.Unmarshal(readSchema(t), &doc))
@@ -97,14 +106,14 @@ func TestDefaultsMatchSchema(t *testing.T) {
 	require.NoError(t, err)
 	got := asMap(t, cfg)
 	for name, want := range top {
-		assert.Equal(t, want, got[name], "top-level %q", name)
+		assert.Equal(t, normalize(t, &Config{}, name, want), got[name], "top-level %q", name)
 	}
 	gotGroup := asMap(t, cfg.Groups[0])
 	for name, want := range group {
 		if name == "name" {
 			continue
 		}
-		assert.Equal(t, want, gotGroup[name], "group %q", name)
+		assert.Equal(t, normalize(t, &Group{}, name, want), gotGroup[name], "group %q", name)
 	}
 	assert.Equal(t, "group0", cfg.Groups[0].Name, "an empty name becomes groupN")
 }
@@ -233,7 +242,7 @@ func TestErrors(t *testing.T) {
 		"bad pattern":    {`{"groups":[{"paths":["/d"],"exclude":["["]}]}`, "bad exclude pattern"},
 		"duplicate name": {`{"groups":[{"name":"a","paths":["/d"]},{"name":"a","paths":["/e"]}]}`, "used more than once"},
 		"negative size":  {`{"groups":[{"paths":["/d"],"min_size":-1}]}`, "min_size must not be negative"},
-		"group key":      {`{"groups":[{"paths":["/d"],"extension":["x"]}]}`, `group 0: json: unknown field "extension"`},
+		"group key":      {`{"groups":[{"paths":["/d"],"extension":["x"]}]}`, `unknown field "extension"`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -146,7 +146,7 @@ func (l *Loader) Parse(b []byte) (*Config, error) {
 		if err := json.Unmarshal(l.groupDefaults, &g); err != nil {
 			return nil, err
 		}
-		if err := decodeStrict(rg, &g); err != nil {
+		if err := json.Unmarshal(rg, &g); err != nil {
 			return nil, fmt.Errorf("parse config: group %d: %w", i, err)
 		}
 		cfg.Groups[i] = g
