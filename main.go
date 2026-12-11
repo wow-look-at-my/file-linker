@@ -1,3 +1,5 @@
+// main.go holds schema.
+
 package main
 
 import (
