@@ -17,13 +17,17 @@ var checkCmd = &cobra.Command{
 	Short: "Check the config file and print it with the defaults applied",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		return check(configPath, cmd.OutOrStdout())
+		ld, err := loader()
+		if err != nil {
+			return err
+		}
+		return check(ld, configPath, cmd.OutOrStdout())
 	},
 }
 
 // check loads the config at path and writes it to w with the defaults applied.
-func check(path string, w io.Writer) error {
-	cfg, err := config.Load(path)
+func check(ld *config.Loader, path string, w io.Writer) error {
+	cfg, err := ld.Load(path)
 	if err != nil {
 		return err
 	}

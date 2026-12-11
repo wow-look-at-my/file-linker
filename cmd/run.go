@@ -28,12 +28,16 @@ logged and the old config stays in use. SIGINT or SIGTERM stops the daemon.`,
 		if err != nil {
 			return err
 		}
+		ld, err := loader()
+		if err != nil {
+			return err
+		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 		hup := make(chan os.Signal, 1)
 		signal.Notify(hup, syscall.SIGHUP)
 		defer signal.Stop(hup)
-		return daemon(ctx, configPath, log, hup, nil)
+		return daemon(ctx, ld, configPath, log, hup, nil)
 	},
 }
 
@@ -46,8 +50,8 @@ type cycleResult struct {
 
 // daemon scans at each interval and at each value on hup, until ctx is done.
 // A value on hup also reads the config file again. onCycle, when not nil, gets the result of each cycle.
-func daemon(ctx context.Context, path string, log *slog.Logger, hup <-chan os.Signal, onCycle func(cycleResult)) error {
-	cfg, err := config.Load(path)
+func daemon(ctx context.Context, ld *config.Loader, path string, log *slog.Logger, hup <-chan os.Signal, onCycle func(cycleResult)) error {
+	cfg, err := ld.Load(path)
 	if err != nil {
 		return err
 	}
@@ -58,7 +62,7 @@ func daemon(ctx context.Context, path string, log *slog.Logger, hup <-chan os.Si
 
 	log.Info("daemon start", "config", path, "interval", time.Duration(cfg.Interval), "groups", len(cfg.Groups))
 	wait := time.Duration(0)
-	if !cfg.ShouldRunOnStart() {
+	if !cfg.RunOnStart {
 		wait = time.Duration(cfg.Interval)
 	}
 	timer := time.NewTimer(wait)
@@ -69,7 +73,7 @@ func daemon(ctx context.Context, path string, log *slog.Logger, hup <-chan os.Si
 			log.Info("daemon stop")
 			return nil
 		case <-hup:
-			next, err := config.Load(path)
+			next, err := ld.Load(path)
 			if err == nil {
 				var nl *linker.Linker
 				if nl, err = linker.New(next, log); err == nil {

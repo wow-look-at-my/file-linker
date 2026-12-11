@@ -37,8 +37,8 @@ func (d Duration) MarshalJSON() ([]byte, error) {
 type Group struct {
 	Name       string   `json:"name"`
 	Paths      []string `json:"paths"`
-	Extensions []string `json:"extensions,omitempty"`
-	Exclude    []string `json:"exclude,omitempty"`
+	Extensions []string `json:"extensions"`
+	Exclude    []string `json:"exclude"`
 	MinSize    *int64   `json:"min_size,omitempty"`
 	// IgnoreOwnership lets files with a different uid, gid or mode link together.
 	IgnoreOwnership *bool `json:"ignore_ownership,omitempty"`
@@ -46,41 +46,110 @@ type Group struct {
 
 // Config is the whole config file.
 type Config struct {
+	Schema          string   `json:"$schema,omitempty"`
 	Interval        Duration `json:"interval"`
-	RunOnStart      *bool    `json:"run_on_start,omitempty"`
+	RunOnStart      bool     `json:"run_on_start"`
 	DryRun          bool     `json:"dry_run"`
 	MinSize         int64    `json:"min_size"`
 	IgnoreOwnership bool     `json:"ignore_ownership"`
 	HashWorkers     int      `json:"hash_workers"`
-	CacheFile       string   `json:"cache_file,omitempty"`
+	CacheFile       string   `json:"cache_file"`
 	Groups          []Group  `json:"groups"`
 }
 
-const (
-	DefaultInterval    = Duration(time.Hour)
-	DefaultMinSize     = 4096
-	DefaultHashWorkers = 2
-)
+// Loader reads config files. Its defaults come from the "default" values of the JSON schema.
+type Loader struct {
+	defaults      []byte
+	groupDefaults []byte
+}
+
+type schemaProps struct {
+	Properties map[string]struct {
+		Default json.RawMessage `json:"default"`
+	} `json:"properties"`
+}
+
+// NewLoader makes a Loader from the JSON schema in schema.
+// It fails when a schema default does not fit the Config or Group struct.
+func NewLoader(schema []byte) (*Loader, error) {
+	var s struct {
+		schemaProps
+		Defs struct {
+			Group schemaProps `json:"group"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(schema, &s); err != nil {
+		return nil, fmt.Errorf("parse schema: %w", err)
+	}
+	l := &Loader{}
+	var err error
+	if l.defaults, err = collectDefaults(s.schemaProps, &Config{}); err != nil {
+		return nil, fmt.Errorf("schema defaults: %w", err)
+	}
+	if l.groupDefaults, err = collectDefaults(s.Defs.Group, &Group{}); err != nil {
+		return nil, fmt.Errorf("schema group defaults: %w", err)
+	}
+	return l, nil
+}
+
+// collectDefaults makes one JSON object of the defaults in p, and checks that it decodes into target.
+func collectDefaults(p schemaProps, target any) ([]byte, error) {
+	m := map[string]json.RawMessage{}
+	for name, prop := range p.Properties {
+		if prop.Default != nil {
+			m[name] = prop.Default
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeStrict(b, target); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func decodeStrict(b []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
 
 // Load reads, defaults and checks the config at path.
-func Load(path string) (*Config, error) {
+func (l *Loader) Load(path string) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return Parse(b)
+	return l.Parse(b)
 }
 
-// Parse decodes b, sets defaults and checks the result. Unknown keys are an error.
-func Parse(b []byte) (*Config, error) {
-	cfg := Config{Interval: DefaultInterval, MinSize: -1, HashWorkers: DefaultHashWorkers}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cfg); err != nil {
+// Parse decodes b over the schema defaults and checks the result. Unknown keys are an error.
+func (l *Loader) Parse(b []byte) (*Config, error) {
+	var cfg Config
+	if err := json.Unmarshal(l.defaults, &cfg); err != nil {
+		return nil, err
+	}
+	if err := decodeStrict(b, &cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
-	if cfg.MinSize < 0 {
-		cfg.MinSize = DefaultMinSize
+	// The decode above makes each group from zero, so decode each group again over the group defaults.
+	var raw struct {
+		Groups []json.RawMessage `json:"groups"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	for i, rg := range raw.Groups {
+		var g Group
+		if err := json.Unmarshal(l.groupDefaults, &g); err != nil {
+			return nil, err
+		}
+		if err := decodeStrict(rg, &g); err != nil {
+			return nil, fmt.Errorf("parse config: group %d: %w", i, err)
+		}
+		cfg.Groups[i] = g
 	}
 	if err := cfg.validate(); err != nil {
 		return nil, err
@@ -140,11 +209,6 @@ func (c *Config) validate() error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// ShouldRunOnStart tells if the daemon scans at once at start. The default is true.
-func (c *Config) ShouldRunOnStart() bool {
-	return c.RunOnStart == nil || *c.RunOnStart
 }
 
 // GroupMinSize gives the minimum file size for g.

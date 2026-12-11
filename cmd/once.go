@@ -29,16 +29,20 @@ var onceCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		ld, err := loader()
+		if err != nil {
+			return err
+		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
-		return once(ctx, configPath, onceDryRun, log)
+		return once(ctx, ld, configPath, onceDryRun, log)
 	},
 }
 
 // once scans every group of the config at path one time.
 // It fails when the scan had any error, so the exit status shows a partial scan.
-func once(ctx context.Context, path string, dryRun bool, log *slog.Logger) error {
-	cfg, err := config.Load(path)
+func once(ctx context.Context, ld *config.Loader, path string, dryRun bool, log *slog.Logger) error {
+	cfg, err := ld.Load(path)
 	if err != nil {
 		return err
 	}
