@@ -1,0 +1,8 @@
+{
+		"interval": "15m",
+		"min_size": 10,
+		"groups": [
+			{"name": "a", "paths": ["/a/"], "min_size": 99, "ignore_ownership": true},
+			{"name": "b", "paths": ["/b"]}
+		]
+	}

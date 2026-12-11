@@ -1,5 +1,7 @@
 package config
 
+import _ "embed"
+
 import (
 	"os"
 	"path/filepath"
@@ -28,14 +30,7 @@ func TestMinSizeZeroIsKept(t *testing.T) {
 }
 
 func TestGroupOverrides(t *testing.T) {
-	cfg, err := Parse([]byte(`{
-		"interval": "15m",
-		"min_size": 10,
-		"groups": [
-			{"name": "a", "paths": ["/a/"], "min_size": 99, "ignore_ownership": true},
-			{"name": "b", "paths": ["/b"]}
-		]
-	}`))
+	cfg, err := Parse([]byte(testGroupOverridesJson))
 	require.NoError(t, err)
 	assert.Equal(t, 15*time.Minute, time.Duration(cfg.Interval))
 	assert.Equal(t, "/a", cfg.Groups[0].Paths[0])
@@ -87,3 +82,6 @@ func TestLoadMissingFile(t *testing.T) {
 	_, err := Load(filepath.Join(t.TempDir(), "none.json"))
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
+
+//go:embed testdata/test-group-overrides.json
+var testGroupOverridesJson string
