@@ -26,74 +26,83 @@ logged and the old config stays in use. SIGINT or SIGTERM stops the daemon.`,
 		if err != nil {
 			return err
 		}
-		cfg, err := config.Load(configPath)
-		if err != nil {
-			return err
-		}
-		l, err := linker.New(cfg, log)
-		if err != nil {
-			return err
-		}
-
 		ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 		hup := make(chan os.Signal, 1)
 		signal.Notify(hup, syscall.SIGHUP)
 		defer signal.Stop(hup)
-
-		log.Info("daemon start", "config", configPath, "interval", time.Duration(cfg.Interval), "groups", len(cfg.Groups))
-		wait := time.Duration(0)
-		if !cfg.ShouldRunOnStart() {
-			wait = time.Duration(cfg.Interval)
-		}
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				log.Info("daemon stop")
-				return nil
-			case <-hup:
-				next, err := config.Load(configPath)
-				if err != nil {
-					log.Error("config reload failed, the old config stays in use", "config", configPath, "err", err)
-					continue
-				}
-				nl, err := linker.New(next, log)
-				if err != nil {
-					log.Error("config reload failed, the old config stays in use", "config", configPath, "err", err)
-					continue
-				}
-				cfg, l = next, nl
-				log.Info("config reloaded", "interval", time.Duration(cfg.Interval), "groups", len(cfg.Groups))
-			case <-timer.C:
-			}
-			scan(ctx, l, log)
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			timer.Reset(time.Duration(cfg.Interval))
-			log.Info("next scan", "at", time.Now().Add(time.Duration(cfg.Interval)).Format(time.RFC3339))
-		}
+		return daemon(ctx, configPath, log, hup, nil)
 	},
 }
 
-func scan(ctx context.Context, l *linker.Linker, log *slog.Logger) {
+// cycleResult sums the stats of all groups in one cycle.
+type cycleResult struct {
+	Linked    int
+	Reclaimed int64
+	Errors    int
+}
+
+// daemon scans at each interval and at each value on hup, until ctx is done.
+// A value on hup also reads the config file again. onCycle, when not nil, gets the result of each cycle.
+func daemon(ctx context.Context, path string, log *slog.Logger, hup <-chan os.Signal, onCycle func(cycleResult)) error {
+	cfg, err := config.Load(path)
+	if err != nil {
+		return err
+	}
+	l, err := linker.New(cfg, log)
+	if err != nil {
+		return err
+	}
+
+	log.Info("daemon start", "config", path, "interval", time.Duration(cfg.Interval), "groups", len(cfg.Groups))
+	wait := time.Duration(0)
+	if !cfg.ShouldRunOnStart() {
+		wait = time.Duration(cfg.Interval)
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			log.Info("daemon stop")
+			return nil
+		case <-hup:
+			next, err := config.Load(path)
+			if err == nil {
+				var nl *linker.Linker
+				if nl, err = linker.New(next, log); err == nil {
+					cfg, l = next, nl
+					log.Info("config reloaded", "interval", time.Duration(cfg.Interval), "groups", len(cfg.Groups))
+				}
+			}
+			if err != nil {
+				log.Error("config reload failed, the old config stays in use", "config", path, "err", err)
+			}
+		case <-timer.C:
+		}
+		res := scan(ctx, l, log)
+		if onCycle != nil {
+			onCycle(res)
+		}
+		timer.Reset(time.Duration(cfg.Interval))
+		log.Info("next scan", "at", time.Now().Add(time.Duration(cfg.Interval)).Format(time.RFC3339))
+	}
+}
+
+func scan(ctx context.Context, l *linker.Linker, log *slog.Logger) cycleResult {
 	stats, err := l.RunAll(ctx)
+	var res cycleResult
 	if err != nil && ctx.Err() == nil {
 		log.Error("scan failed", "err", err)
+		res.Errors++
 	}
-	var linked, errs int
-	var reclaimed int64
 	for _, s := range stats {
-		linked += s.Linked
-		errs += s.Errors
-		reclaimed += s.BytesReclaimed
+		res.Linked += s.Linked
+		res.Errors += s.Errors
+		res.Reclaimed += s.BytesReclaimed
 	}
-	log.Info("cycle done", "linked", linked, "reclaimed_bytes", reclaimed, "errors", errs)
+	log.Info("cycle done", "linked", res.Linked, "reclaimed_bytes", res.Reclaimed, "errors", res.Errors)
+	return res
 }
 
 func init() {
