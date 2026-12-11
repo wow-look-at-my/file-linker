@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wow-look-at-my/go-containers/set"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,16 +99,16 @@ func (c *Config) validate() error {
 	if len(c.Groups) == 0 {
 		errs = append(errs, errors.New("groups: at least one group is required"))
 	}
-	seen := map[string]bool{}
+	seen := set.New[string]()
 	for i := range c.Groups {
 		g := &c.Groups[i]
 		if g.Name == "" {
 			g.Name = fmt.Sprintf("group%d", i)
 		}
-		if seen[g.Name] {
+		if seen.Contains(g.Name) {
 			errs = append(errs, fmt.Errorf("group %q: the name is used more than once", g.Name))
 		}
-		seen[g.Name] = true
+		seen.Add(g.Name)
 		if len(g.Paths) == 0 {
 			errs = append(errs, fmt.Errorf("group %q: paths must not be empty", g.Name))
 		}

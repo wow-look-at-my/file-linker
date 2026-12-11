@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/file-linker/internal/config"
+	"github.com/wow-look-at-my/go-containers/set"
 )
 
 // tmpPrefix starts the name of the temporary link that the linker renames over a copy.
@@ -120,11 +121,11 @@ func (l *Linker) walk(ctx context.Context, g *config.Group, log *slog.Logger, st
 	if minSize < 1 {
 		minSize = 1
 	}
-	exts := map[string]bool{}
+	exts := set.New[string]()
 	for _, e := range g.Extensions {
-		exts[e] = true
+		exts.Add(e)
 	}
-	seen := map[string]bool{}
+	seen := set.New[string]()
 	var out []fileInfo
 	for _, root := range g.Paths {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -152,13 +153,13 @@ func (l *Linker) walk(ctx context.Context, g *config.Group, log *slog.Logger, st
 			if strings.HasPrefix(name, tmpPrefix) {
 				return nil
 			}
-			if len(exts) > 0 && !exts[strings.ToLower(filepath.Ext(name))] {
+			if exts.Len() > 0 && !exts.Contains(strings.ToLower(filepath.Ext(name))) {
 				return nil
 			}
-			if seen[path] {
+			if seen.Contains(path) {
 				return nil
 			}
-			seen[path] = true
+			seen.Add(path)
 			info, err := d.Info()
 			if err != nil {
 				log.Error("stat failed", "path", path, "err", err)
