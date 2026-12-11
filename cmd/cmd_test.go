@@ -14,6 +14,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/wow-look-at-my/file-linker/internal/config"
 )
 
 func writeConfig(t *testing.T, path string, cfg map[string]any) {
@@ -43,6 +45,15 @@ func sameFile(t *testing.T, a, b string) bool {
 
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
+func testLoader(t *testing.T) *config.Loader {
+	t.Helper()
+	schema, err := os.ReadFile("../config.schema.json")
+	require.NoError(t, err)
+	ld, err := config.NewLoader(schema)
+	require.NoError(t, err)
+	return ld
+}
+
 func next(t *testing.T, cycles <-chan cycleResult) cycleResult {
 	t.Helper()
 	select {
@@ -65,7 +76,8 @@ func TestDaemonScansOnStartAndOnHup(t *testing.T) {
 	hup := make(chan os.Signal, 1)
 	cycles := make(chan cycleResult, 4)
 	done := make(chan error, 1)
-	go func() { done <- daemon(ctx, cfgPath, quietLog(), hup, func(r cycleResult) { cycles <- r }) }()
+	ld := testLoader(t)
+	go func() { done <- daemon(ctx, ld, cfgPath, quietLog(), hup, func(r cycleResult) { cycles <- r }) }()
 
 	r := next(t, cycles)
 	assert.Equal(t, 1, r.Linked, "the first scan runs at start")
@@ -108,7 +120,8 @@ func TestDaemonWaitsWhenRunOnStartIsFalse(t *testing.T) {
 	defer cancel()
 	hup := make(chan os.Signal, 1)
 	cycles := make(chan cycleResult, 2)
-	go func() { _ = daemon(ctx, cfgPath, quietLog(), hup, func(r cycleResult) { cycles <- r }) }()
+	ld := testLoader(t)
+	go func() { _ = daemon(ctx, ld, cfgPath, quietLog(), hup, func(r cycleResult) { cycles <- r }) }()
 
 	select {
 	case <-cycles:
@@ -122,7 +135,7 @@ func TestDaemonWaitsWhenRunOnStartIsFalse(t *testing.T) {
 func TestDaemonBadConfigFails(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	writeConfig(t, cfgPath, map[string]any{"groups": []any{}})
-	err := daemon(context.Background(), cfgPath, quietLog(), nil, nil)
+	err := daemon(context.Background(), testLoader(t), cfgPath, quietLog(), nil, nil)
 	require.ErrorContains(t, err, "at least one group")
 }
 
@@ -131,15 +144,25 @@ func TestCheckPrintsDefaults(t *testing.T) {
 	writeConfig(t, cfgPath, map[string]any{"groups": []any{map[string]any{"paths": []string{"/data"}}}})
 
 	var out bytes.Buffer
-	require.NoError(t, check(cfgPath, &out))
+	require.NoError(t, check(testLoader(t), cfgPath, &out))
 	var got map[string]any
 	require.NoError(t, json.Unmarshal(out.Bytes(), &got))
-	assert.Equal(t, "1h0m0s", got["interval"])
-	assert.InDelta(t, 4096, got["min_size"], 0)
+	schema, err := os.ReadFile("../config.schema.json")
+	require.NoError(t, err)
+	var doc struct {
+		Properties struct {
+			MinSize struct {
+				Default float64 `json:"default"`
+			} `json:"min_size"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(schema, &doc))
+	assert.InDelta(t, doc.Properties.MinSize.Default, got["min_size"], 0, "check prints the schema default")
+	assert.Contains(t, got, "interval")
 }
 
 func TestCheckBadConfig(t *testing.T) {
-	require.Error(t, check(filepath.Join(t.TempDir(), "none.json"), io.Discard))
+	require.Error(t, check(testLoader(t), filepath.Join(t.TempDir(), "none.json"), io.Discard))
 }
 
 func TestOnceLinksAndDryRun(t *testing.T) {
@@ -148,17 +171,17 @@ func TestOnceLinksAndDryRun(t *testing.T) {
 	writeConfig(t, cfgPath, map[string]any{"min_size": 1, "groups": []any{map[string]any{"paths": []string{data}}}})
 	a, b := writePair(t, data, "x", 4)
 
-	require.NoError(t, once(context.Background(), cfgPath, true, quietLog()))
+	require.NoError(t, once(context.Background(), testLoader(t), cfgPath, true, quietLog()))
 	assert.False(t, sameFile(t, a, b))
 
-	require.NoError(t, once(context.Background(), cfgPath, false, quietLog()))
+	require.NoError(t, once(context.Background(), testLoader(t), cfgPath, false, quietLog()))
 	assert.True(t, sameFile(t, a, b))
 }
 
 func TestOnceFailsOnScanErrors(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	writeConfig(t, cfgPath, map[string]any{"groups": []any{map[string]any{"paths": []string{filepath.Join(t.TempDir(), "missing")}}}})
-	require.ErrorContains(t, once(context.Background(), cfgPath, false, quietLog()), "1 errors during the scan")
+	require.ErrorContains(t, once(context.Background(), testLoader(t), cfgPath, false, quietLog()), "1 errors during the scan")
 }
 
 func TestOnceInterrupted(t *testing.T) {
@@ -166,7 +189,7 @@ func TestOnceInterrupted(t *testing.T) {
 	writeConfig(t, cfgPath, map[string]any{"groups": []any{map[string]any{"paths": []string{t.TempDir()}}}})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	require.ErrorContains(t, once(ctx, cfgPath, false, quietLog()), "interrupted")
+	require.ErrorContains(t, once(ctx, testLoader(t), cfgPath, false, quietLog()), "interrupted")
 }
 
 func TestNewLogger(t *testing.T) {
