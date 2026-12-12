@@ -30,22 +30,16 @@ pm2 start ecosystem.config.js
 
 ## Config
 
-See [`config.example.json`](config.example.json). Unknown keys are an error.
+[`config.schema.json`](config.schema.json) describes every key and holds the defaults. The binary embeds it and reads the defaults from it, and `file-linker schema` prints it. Unknown keys are an error. Only `groups` is required:
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `interval` | `"1h"` | Time between scans, as a Go duration. |
-| `run_on_start` | `true` | Scan at once when the daemon starts. |
-| `dry_run` | `false` | Log what would be linked, change nothing. |
-| `min_size` | `4096` | Skip files smaller than this, in bytes. |
-| `ignore_ownership` | `false` | Link files with a different owner, group or mode. |
-| `hash_workers` | `2` | Files hashed at the same time. |
-| `cache_file` | none | Keep hashes here between restarts. |
-| `groups[].name` | `groupN` | Name in the logs. |
-| `groups[].paths` | required | Absolute directories. Files link only inside one group. |
-| `groups[].extensions` | all | Only these extensions, case ignored, dot optional. |
-| `groups[].exclude` | none | Glob patterns on file and directory names to skip. |
-| `groups[].min_size`, `groups[].ignore_ownership` | top level | Per-group override. |
+```json
+{
+	"$schema": "https://raw.githubusercontent.com/wow-look-at-my/file-linker/master/config.schema.json",
+	"groups": [
+		{"name": "media", "paths": ["/srv/media", "/srv/downloads"], "extensions": ["mkv", "mp4"]}
+	]
+}
+```
 
 A hardlink shares one inode, so all its paths share owner, mode and mtime. An edit through one path changes all of them. Only use this on data that is not edited in place, such as media or backups.
 

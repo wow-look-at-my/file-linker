@@ -7,11 +7,15 @@ import (
 	"log/slog"
 
 	"github.com/spf13/cobra"
+
+	"github.com/wow-look-at-my/file-linker/internal/config"
 )
 
 var (
 	configPath string
 	logFormat  string
+	// schemaJSON is the embedded config schema. Execute sets it, and loader reads its defaults.
+	schemaJSON []byte
 )
 
 var rootCmd = &cobra.Command{
@@ -27,9 +31,14 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&logFormat, "log-format", "text", "log format: text or json")
 }
 
-// Execute runs the root command.
-func Execute() error {
+// Execute runs the root command. schema is the config JSON schema, the only source of the config defaults.
+func Execute(schema []byte) error {
+	schemaJSON = schema
 	return rootCmd.Execute()
+}
+
+func loader() (*config.Loader, error) {
+	return config.NewLoader(schemaJSON)
 }
 
 func newLogger(format string, w io.Writer) (*slog.Logger, error) {

@@ -52,7 +52,11 @@ func newLinker(t *testing.T, paths []string, top map[string]any, opts ...groupOp
 	}
 	b, err := json.Marshal(raw)
 	require.NoError(t, err)
-	cfg, err := config.Parse(b)
+	schema, err := os.ReadFile("../../config.schema.json")
+	require.NoError(t, err)
+	ld, err := config.NewLoader(schema)
+	require.NoError(t, err)
+	cfg, err := ld.Parse(b)
 	require.NoError(t, err)
 	l, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	require.NoError(t, err)
